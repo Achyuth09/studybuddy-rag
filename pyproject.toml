@@ -21,6 +21,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "python-multipart>=0.0.9",
     "google-auth>=2.29",
+    "requests>=2.31",
     "itsdangerous>=2.1",
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.1",
