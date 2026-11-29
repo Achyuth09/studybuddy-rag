@@ -1,0 +1,26 @@
+[
+  {
+    "id": "education",
+    "question": "What is the education listed in the documents?",
+    "must_include": ["EDUCATION", "Amity"],
+    "answer_must_include": ["Amity"]
+  },
+  {
+    "id": "education-brief",
+    "question": "Summarize the education section in 3 lines.",
+    "must_include": ["Amity", "B.Tech"],
+    "max_lines": 3,
+    "answer_must_include": ["Amity"]
+  },
+  {
+    "id": "experience-company",
+    "question": "Where does the candidate currently work?",
+    "must_include": ["Johnson Controls"],
+    "answer_must_include": ["Johnson"]
+  },
+  {
+    "id": "out-of-scope",
+    "question": "What is the candidate's favorite pizza topping?",
+    "expect_abstain": true
+  }
+]

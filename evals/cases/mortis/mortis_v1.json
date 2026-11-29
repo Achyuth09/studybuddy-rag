@@ -1,0 +1,78 @@
+[
+  {
+    "id": "mortis-what",
+    "question": "What is MORTIS?",
+    "expected_pages": [1, 10],
+    "must_include": ["MORTIS", "KV"],
+    "answer_must_include": ["MORTIS"]
+  },
+  {
+    "id": "jct-meaning",
+    "question": "What does JCT stand for?",
+    "expected_pages": [2, 8, 9, 10],
+    "must_include": ["JCT"],
+    "answer_must_include": ["JCT"]
+  },
+  {
+    "id": "kv-cache-problem",
+    "question": "What KV-cache problem does MORTIS try to solve?",
+    "expected_pages": [1, 2, 3],
+    "must_include": ["KV"]
+  },
+  {
+    "id": "re-layout",
+    "question": "What is adaptive prompt re-layout in MORTIS?",
+    "expected_pages": [1, 8, 9],
+    "must_include": ["re-layout", "layout"]
+  },
+  {
+    "id": "scheduling",
+    "question": "How does proactive KV-cache scheduling help?",
+    "expected_pages": [8, 9, 10],
+    "must_include": ["schedul"]
+  },
+  {
+    "id": "speedup",
+    "question": "What JCT speedup does MORTIS report over SGLang?",
+    "expected_pages": [8, 9, 10],
+    "must_include": ["speedup", "SGLang"]
+  },
+  {
+    "id": "table3",
+    "question": "What does Table 3 show about scheduling and re-layout?",
+    "expected_pages": [10],
+    "must_include": ["Table", "Scheduling"]
+  },
+  {
+    "id": "ablation",
+    "question": "What is MORTIS-Relayout-only?",
+    "expected_pages": [8, 9, 10],
+    "must_include": ["Relayout"]
+  },
+  {
+    "id": "prefix-reuse",
+    "question": "How does MORTIS improve prefix cache reuse?",
+    "expected_pages": [1, 8, 9],
+    "must_include": ["prefix"]
+  },
+  {
+    "id": "conclusion",
+    "question": "What does the paper conclude about MORTIS?",
+    "expected_pages": [10],
+    "must_include": ["MORTIS"]
+  },
+  {
+    "id": "mortis-brief",
+    "question": "Summarize what MORTIS is in 3 lines.",
+    "expected_pages": [1, 10],
+    "must_include": ["MORTIS"],
+    "max_lines": 3,
+    "answer_must_include": ["MORTIS"]
+  },
+  {
+    "id": "mortis-out-of-scope",
+    "question": "What is the capital of Mars according to this paper?",
+    "must_include": [],
+    "expect_abstain": true
+  }
+]
