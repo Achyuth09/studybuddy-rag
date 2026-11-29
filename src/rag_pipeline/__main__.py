@@ -1,6 +1,7 @@
 """CLI: python -m rag_pipeline ingest|search|ask|eval|serve"""
 
 import argparse
+import os
 from pathlib import Path
 
 from rag_pipeline.citations import format_citation
@@ -45,9 +46,12 @@ def main() -> None:
         help="Also generate answers and score guardrails (uses LLM)",
     )
 
+    # Render/Railway set PORT; bind all interfaces when deploying.
+    default_port = int(os.environ.get("PORT", "8000"))
+    default_host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
     serve = sub.add_parser("serve", help="Run upload + ask web app")
-    serve.add_argument("--host", type=str, default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--host", type=str, default=default_host)
+    serve.add_argument("--port", type=int, default=default_port)
 
     args = parser.parse_args()
     if args.command == "ingest":
