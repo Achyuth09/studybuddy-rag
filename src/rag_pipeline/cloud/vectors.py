@@ -96,8 +96,17 @@ def upsert_chunks(
 
 
 def delete_document_vectors(user_id: str, document_id: str) -> None:
+    """Remove vectors for one doc. No-op if the user namespace does not exist yet."""
     index = ensure_index()
-    index.delete(filter={"document_id": {"$eq": document_id}}, namespace=user_id)
+    try:
+        index.delete(filter={"document_id": {"$eq": document_id}}, namespace=user_id)
+    except Exception as exc:
+        # Re-upload after a failed first ingest: Postgres has a row, Pinecone never
+        # created the namespace → 404 "Namespace not found". Safe to ignore.
+        message = str(exc).lower()
+        if "namespace not found" in message or "404" in message:
+            return
+        raise
 
 
 def query_user(
