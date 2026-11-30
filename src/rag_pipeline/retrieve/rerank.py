@@ -21,6 +21,11 @@ def rerank_hits(question: str, hits: list[Hit], top_k: int = FINAL_TOP_K) -> lis
     """Score each candidate pair and keep the best top_k chunks."""
     if not hits:
         return []
+    from rag_pipeline.runtime import low_memory_mode
+
+    # CrossEncoder is a second MiniLM — skip on 512MB hosts; keep dense order.
+    if low_memory_mode():
+        return hits[:top_k]
     if len(hits) == 1:
         score = float(_model().predict([(question, hits[0].chunk.text)])[0])
         return [

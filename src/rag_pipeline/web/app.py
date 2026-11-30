@@ -93,6 +93,9 @@ class MeResponse(BaseModel):
 
 def create_app(users_root: Path | None = None) -> FastAPI:
     load_env()
+    from rag_pipeline.runtime import configure_process
+
+    configure_process()
     use_cloud = cloud_enabled()
     if use_cloud:
         require_cloud_config()

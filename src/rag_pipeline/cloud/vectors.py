@@ -24,16 +24,24 @@ _index = None
 def _embedder() -> SentenceTransformer:
     global _model
     if _model is None:
+        from rag_pipeline.runtime import configure_process, low_memory_mode
+
+        configure_process()
         _model = SentenceTransformer(EMBEDDING_MODEL)
+        if low_memory_mode():
+            _model = _model.to("cpu")
     return _model
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:
+    from rag_pipeline.runtime import low_memory_mode
+
+    batch = 8 if low_memory_mode() else 64
     vectors = _embedder().encode(
         texts,
         normalize_embeddings=True,
         show_progress_bar=False,
-        batch_size=64,
+        batch_size=batch,
     )
     return np.asarray(vectors, dtype=np.float32)
 

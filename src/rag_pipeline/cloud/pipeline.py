@@ -117,7 +117,10 @@ def cloud_ingest_bytes(
                     session.commit()
             raise ValueError("no extractable content")
 
+        import gc
+
         vectors = embed_texts([c.text for c in chunks])
+        gc.collect()
         pinecone_rows = []
         db_chunks: list[ChunkRow] = []
         for i, chunk in enumerate(chunks):

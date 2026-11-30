@@ -17,6 +17,7 @@ import pymupdf as fitz
 import pdfplumber
 
 from rag_pipeline.extract.captioning import caption_image
+from rag_pipeline.runtime import low_memory_mode
 from rag_pipeline.types import Block, Page
 
 _CAPTION_RE = re.compile(r"^(fig(?:ure)?|table)\s*[\.:]?\s*\d+", re.IGNORECASE)
@@ -57,14 +58,18 @@ def _page_blocks(
 
     # Raw text from dict — used both as TEXT blocks and for caption sniffing.
     text_blocks = _text_blocks(fitz_page, page_number, occupied)
-    image_blocks = _image_blocks(
-        doc=doc,
-        fitz_page=fitz_page,
-        page_number=page_number,
-        doc_stem=doc_stem,
-        images_dir=images_dir,
-        text_blocks=text_blocks,
-    )
+    # OCR + image decode blow past Render free (512MB); text/tables still ingest.
+    if low_memory_mode():
+        image_blocks: list[Block] = []
+    else:
+        image_blocks = _image_blocks(
+            doc=doc,
+            fitz_page=fitz_page,
+            page_number=page_number,
+            doc_stem=doc_stem,
+            images_dir=images_dir,
+            text_blocks=text_blocks,
+        )
 
     # Drop text that sits inside an image (often labels already covered by caption).
     image_boxes = [block.bbox for block in image_blocks if block.bbox]
