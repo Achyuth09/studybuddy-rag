@@ -6,10 +6,6 @@ from pathlib import Path
 
 from rag_pipeline.citations import format_citation
 from rag_pipeline.env import load_env
-from rag_pipeline.evals import run_evals
-from rag_pipeline.evals.runner import write_metrics_md
-from rag_pipeline.pipeline import run_ingest, run_query
-from rag_pipeline.retrieve import hybrid_search
 
 
 def main() -> None:
@@ -55,6 +51,8 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.command == "ingest":
+        from rag_pipeline.pipeline import run_ingest
+
         chunks = run_ingest(
             args.source,
             args.index,
@@ -75,6 +73,8 @@ def main() -> None:
         return
 
     if args.command == "search":
+        from rag_pipeline.retrieve.hybrid import hybrid_search
+
         hits = hybrid_search(args.index, args.question)
         for i, hit in enumerate(hits, start=1):
             cite = format_citation(hit.chunk.file_name, hit.chunk.page, hit.chunk.kind)
@@ -93,6 +93,8 @@ def main() -> None:
         return
 
     if args.command == "ask":
+        from rag_pipeline.pipeline import run_query
+
         answer = run_query(args.index, args.question, cache_path=args.cache)
         print(f"source={answer.source}")
         print(answer.text)
@@ -106,6 +108,9 @@ def main() -> None:
         return
 
     if args.command == "eval":
+        from rag_pipeline.evals import run_evals
+        from rag_pipeline.evals.runner import write_metrics_md
+
         report = run_evals(args.index, args.cases, with_answers=args.answers)
         write_metrics_md(report, args.metrics)
         print(

@@ -7,14 +7,14 @@ improves precision of the final top-5, at ~100–300ms extra latency.
 
 from __future__ import annotations
 
-from sentence_transformers import CrossEncoder
+from typing import Any
 
 from rag_pipeline.types import Hit
 
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 FINAL_TOP_K = 5
 
-_reranker: CrossEncoder | None = None
+_reranker: Any = None
 
 
 def rerank_hits(question: str, hits: list[Hit], top_k: int = FINAL_TOP_K) -> list[Hit]:
@@ -58,8 +58,10 @@ def rerank_hits(question: str, hits: list[Hit], top_k: int = FINAL_TOP_K) -> lis
     ]
 
 
-def _model() -> CrossEncoder:
+def _model() -> Any:
     global _reranker
     if _reranker is None:
+        from sentence_transformers import CrossEncoder
+
         _reranker = CrossEncoder(RERANKER_MODEL)
     return _reranker

@@ -22,8 +22,6 @@ from rag_pipeline.auth import (
 from rag_pipeline.citations import format_citation
 from rag_pipeline.cloud.config import cloud_enabled, require_cloud_config
 from rag_pipeline.env import load_env
-from rag_pipeline.pipeline import run_ingest, run_query
-from rag_pipeline.store import load_chunks
 from rag_pipeline.tags import auto_tag
 from rag_pipeline.users import UserPaths, paths_for
 
@@ -272,6 +270,9 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                 storage="cloud",
             )
 
+        from rag_pipeline.pipeline import run_ingest
+        from rag_pipeline.store import load_chunks
+
         paths = paths_for(user.user_id, root=root_override)
         paths.ensure()
         dest = paths.uploads / name
@@ -323,6 +324,8 @@ def create_app(users_root: Path | None = None) -> FastAPI:
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(status_code=500, detail=f"ask failed: {exc}") from exc
         else:
+            from rag_pipeline.pipeline import run_query
+
             paths = paths_for(user.user_id, root=root_override)
             if not (paths.index / "meta.json").exists():
                 raise HTTPException(
@@ -378,6 +381,8 @@ def _library_items(paths: UserPaths) -> list[LibraryItem]:
     tag_map: dict[str, list[str]] = {}
     if (paths.index / "chunks.json").exists():
         try:
+            from rag_pipeline.store import load_chunks
+
             for chunk in load_chunks(paths.index):
                 if chunk.file_name not in tag_map:
                     tag_map[chunk.file_name] = list(chunk.tags)

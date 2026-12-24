@@ -69,7 +69,10 @@ Copy `.env.example` → `.env` and set `STUDYBUDDY_STORAGE=cloud` plus:
 Ingest: upload → S3 → extract/chunk → Postgres rows → MiniLM embed → Pinecone upsert.  
 Ask: embed query → Pinecone (filtered by user namespace + tags) → load chunk text from Postgres → rerank → LLM.
 
+Render free (512MB): set build command `bash render-build.sh`. Embeddings use ONNX MiniLM (no PyTorch).
+
 Local FAISS under `data/users/` remains available when `STUDYBUDDY_STORAGE=local` (dev/tests).
+Render start: `python -m rag_pipeline serve` (binds `PORT`).
 
 CLI local incremental merge:
 `python -m rag_pipeline ingest --source path\to\file.pdf --index data\index --incremental`

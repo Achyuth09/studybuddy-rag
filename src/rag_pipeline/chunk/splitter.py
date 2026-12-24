@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import re
 
-from transformers import AutoTokenizer
-
 from rag_pipeline.types import Block, Chunk, Document, Page
 
 TOKENIZER_NAME = "sentence-transformers/all-MiniLM-L6-v2"
@@ -36,10 +34,43 @@ def split_documents(documents: list[Document]) -> list[Chunk]:
     return chunks
 
 
+class _OnnxTokenizer:
+    """tokenizers.Tokenizer — same MiniLM vocab, no transformers/torch import."""
+
+    def __init__(self) -> None:
+        from huggingface_hub import hf_hub_download
+        from tokenizers import Tokenizer
+
+        path = hf_hub_download(TOKENIZER_NAME, "tokenizer.json")
+        self._tok = Tokenizer.from_file(path)
+        self._tok.no_padding()
+        self._tok.no_truncation()
+        self.model_max_length = 512
+
+    def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+        return self._tok.encode(text, add_special_tokens=add_special_tokens).ids
+
+    def __call__(
+        self,
+        text: str,
+        add_special_tokens: bool = False,
+        return_offsets_mapping: bool = True,
+    ) -> dict[str, list[tuple[int, int]]]:
+        encoded = self._tok.encode(text, add_special_tokens=add_special_tokens)
+        return {"offset_mapping": list(encoded.offsets)}
+
+
 def _tokenizer_singleton():
     global _tokenizer
     if _tokenizer is None:
-        _tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_NAME)
+        from rag_pipeline.runtime import low_memory_mode
+
+        if low_memory_mode():
+            _tokenizer = _OnnxTokenizer()
+        else:
+            from transformers import AutoTokenizer
+
+            _tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_NAME)
     return _tokenizer
 
 

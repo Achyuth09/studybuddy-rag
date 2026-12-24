@@ -6,7 +6,6 @@ from typing import Any
 
 import numpy as np
 from pinecone import Pinecone, ServerlessSpec
-from sentence_transformers import SentenceTransformer
 
 from rag_pipeline.cloud.config import (
     EMBEDDING_DIM,
@@ -15,35 +14,60 @@ from rag_pipeline.cloud.config import (
     pinecone_index_name,
     pinecone_region,
 )
-from rag_pipeline.store.index import EMBEDDING_MODEL
 
-_model: SentenceTransformer | None = None
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
+_st_model = None
+_onnx_model = None
 _index = None
 
 
-def _embedder() -> SentenceTransformer:
-    global _model
-    if _model is None:
-        from rag_pipeline.runtime import configure_process, low_memory_mode
+def _l2_normalize(vectors: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    norms = np.maximum(norms, 1e-12)
+    return (vectors / norms).astype(np.float32)
 
-        configure_process()
-        _model = SentenceTransformer(EMBEDDING_MODEL)
-        if low_memory_mode():
-            _model = _model.to("cpu")
-    return _model
+
+def _embed_onnx(texts: list[str]) -> np.ndarray:
+    """all-MiniLM-L6-v2 via ONNX (no torch) — fits Render free 512MB."""
+    global _onnx_model
+    from rag_pipeline.runtime import configure_process
+
+    configure_process()
+    if _onnx_model is None:
+        from fastembed import TextEmbedding
+
+        _onnx_model = TextEmbedding(model_name=EMBEDDING_MODEL, threads=1)
+    vectors = np.asarray(list(_onnx_model.embed(texts, batch_size=8)), dtype=np.float32)
+    return _l2_normalize(vectors)
+
+
+def _embed_torch(texts: list[str]) -> np.ndarray:
+    global _st_model
+    from rag_pipeline.runtime import configure_process
+
+    configure_process()
+    if _st_model is None:
+        from sentence_transformers import SentenceTransformer
+
+        _st_model = SentenceTransformer(EMBEDDING_MODEL)
+    vectors = _st_model.encode(
+        texts,
+        normalize_embeddings=True,
+        show_progress_bar=False,
+        batch_size=64,
+    )
+    return np.asarray(vectors, dtype=np.float32)
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:
     from rag_pipeline.runtime import low_memory_mode
 
-    batch = 8 if low_memory_mode() else 64
-    vectors = _embedder().encode(
-        texts,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-        batch_size=batch,
-    )
-    return np.asarray(vectors, dtype=np.float32)
+    if not texts:
+        return np.zeros((0, EMBEDDING_DIM), dtype=np.float32)
+    if low_memory_mode():
+        return _embed_onnx(texts)
+    return _embed_torch(texts)
 
 
 def embed_query(text: str) -> list[float]:

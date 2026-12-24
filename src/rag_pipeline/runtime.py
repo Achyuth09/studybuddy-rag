@@ -37,6 +37,9 @@ def configure_process() -> None:
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("MKL_NUM_THREADS", "1")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    # Importing torch on Render free is enough to OOM; ONNX path never needs it.
+    if low_memory_mode():
+        return
     try:
         import torch
 

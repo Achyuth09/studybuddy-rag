@@ -29,7 +29,6 @@ from rag_pipeline.cloud.vectors import (
     upsert_chunks,
 )
 from rag_pipeline.extract import extract_documents
-from rag_pipeline.retrieve.rerank import rerank_hits
 from rag_pipeline.tags import auto_tag
 from rag_pipeline.types import Answer, Chunk, Hit
 
@@ -225,6 +224,8 @@ def cloud_query(
             hits=[],
             source="rag",
         )
+
+    from rag_pipeline.retrieve.rerank import rerank_hits
 
     hits = rerank_hits(question, candidates, top_k=top_k)
     answer = generate_answer(question, hits)
