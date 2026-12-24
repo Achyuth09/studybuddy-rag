@@ -80,7 +80,13 @@ class StructureTest(unittest.TestCase):
                 score=1.0,
             )
         ]
-        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}, clear=False):
+        no_keys = {
+            "OPENAI_API_KEY": "",
+            "GEMINI_API_KEY": "",
+            "OPENROUTER_API_KEY": "",
+            "ANTHROPIC_API_KEY": "",
+        }
+        with patch.dict(os.environ, no_keys, clear=False):
             with patch("rag_pipeline.answer.generate.load_env"):
                 answer = generate_answer("What is MORTIS?", hits)
         self.assertIn("Retrieved chunks", answer.text)

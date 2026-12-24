@@ -68,14 +68,21 @@ def run_query(
     tags: list[str] | None = None,
 ) -> Answer:
     """Semantic-cache lookup, else hybrid-search + answer, then cache the result."""
+    from rag_pipeline.obs import StageTimer, log_stage
+
     cache = SemanticCache(cache_path or DEFAULT_CACHE_PATH)
     if not tags:
-        cached = cache.lookup(question)
+        with StageTimer("cache_lookup"):
+            cached = cache.lookup(question)
         if cached is not None:
+            log_stage("cache_hit")
             return cached
+        log_stage("cache_miss")
 
-    hits = hybrid_search(index_dir, question, tags=tags)
-    answer = generate_answer(question, hits)
+    with StageTimer("hybrid_search"):
+        hits = hybrid_search(index_dir, question, tags=tags)
+    with StageTimer("generate", hits=len(hits)):
+        answer = generate_answer(question, hits)
     answer = Answer(
         question=answer.question,
         text=answer.text,
@@ -83,5 +90,6 @@ def run_query(
         source="rag",
     )
     if not tags:
-        cache.store(question, answer)
+        with StageTimer("cache_store"):
+            cache.store(question, answer)
     return answer

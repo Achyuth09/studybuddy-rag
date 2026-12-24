@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
@@ -13,9 +14,12 @@ from rag_pipeline.auth import (
     COOKIE_NAME,
     SessionUser,
     auth_configured,
+    cookie_secure,
     deserialize_session,
     google_client_id,
     guest_user,
+    is_guest_id,
+    require_session_secret,
     serialize_session,
     verify_google_id_token,
 )
@@ -24,9 +28,13 @@ from rag_pipeline.cloud.config import cloud_enabled, require_cloud_config
 from rag_pipeline.env import load_env
 from rag_pipeline.tags import auto_tag
 from rag_pipeline.users import UserPaths, paths_for
+from rag_pipeline.web.uploads import (
+    ALLOWED_SUFFIXES,
+    read_upload_limited,
+    validate_upload_bytes,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-ALLOWED_SUFFIXES = {".pdf", ".txt", ".md"}
 
 
 class AskRequest(BaseModel):
@@ -51,6 +59,7 @@ class AskResponse(BaseModel):
 class LibraryItem(BaseModel):
     file_name: str
     tags: list[str]
+    status: str = "ready"
 
 
 class UploadResponse(BaseModel):
@@ -91,6 +100,7 @@ class MeResponse(BaseModel):
 
 def create_app(users_root: Path | None = None) -> FastAPI:
     load_env()
+    require_session_secret()
     from rag_pipeline.runtime import configure_process
 
     configure_process()
@@ -104,6 +114,18 @@ def create_app(users_root: Path | None = None) -> FastAPI:
     app = FastAPI(title="StudyBuddy RAG", version="0.3.0")
     root_override = users_root
     storage_label = "cloud" if use_cloud else "local"
+
+    from rag_pipeline.obs import StageTimer, configure_logging, set_request_id
+
+    configure_logging()
+
+    @app.middleware("http")
+    async def add_request_id(request: Request, call_next):
+        rid = set_request_id(request.headers.get("x-request-id"))
+        with StageTimer("http", method=request.method, path=request.url.path):
+            response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        return response
 
     def current_user(request: Request) -> SessionUser:
         token = request.cookies.get(COOKIE_NAME)
@@ -151,7 +173,7 @@ def create_app(users_root: Path | None = None) -> FastAPI:
         try:
             user = verify_google_id_token(body.credential)
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=401, detail=f"Google sign-in failed: {exc}") from exc
+            raise HTTPException(status_code=401, detail="Google sign-in failed") from exc
         _set_session(response, user)
         if use_cloud:
             from rag_pipeline.cloud.db import get_session, upsert_user
@@ -170,8 +192,13 @@ def create_app(users_root: Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/auth/guest", response_model=MeResponse)
-    def auth_guest(response: Response) -> MeResponse:
-        user = guest_user()
+    def auth_guest(request: Request, response: Response) -> MeResponse:
+        token = request.cookies.get(COOKIE_NAME)
+        existing = deserialize_session(token) if token else None
+        if existing is not None and is_guest_id(existing.user_id):
+            user = existing
+        else:
+            user = guest_user()
         _set_session(response, user)
         if use_cloud:
             from rag_pipeline.cloud.db import get_session, upsert_user
@@ -191,7 +218,12 @@ def create_app(users_root: Path | None = None) -> FastAPI:
 
     @app.post("/api/auth/logout", response_model=MeResponse)
     def auth_logout(response: Response) -> MeResponse:
-        response.delete_cookie(COOKIE_NAME)
+        response.delete_cookie(
+            COOKIE_NAME,
+            httponly=True,
+            samesite="lax",
+            secure=cookie_secure(),
+        )
         return MeResponse(
             authenticated=False,
             google_enabled=auth_configured(),
@@ -206,13 +238,21 @@ def create_app(users_root: Path | None = None) -> FastAPI:
             try:
                 raw = cloud_library(user.user_id)
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=500, detail=str(exc)) from exc
-            items = [LibraryItem(file_name=r["file_name"], tags=r["tags"]) for r in raw]
-            tags = sorted({t for item in items for t in item.tags})
+                raise HTTPException(status_code=500, detail="library unavailable") from exc
+            items = [
+                LibraryItem(
+                    file_name=r["file_name"],
+                    tags=r["tags"],
+                    status=str(r.get("status") or "ready"),
+                )
+                for r in raw
+            ]
+            ready = [item for item in items if item.status == "ready"]
+            tags = sorted({t for item in ready for t in item.tags})
             return LibraryResponse(
                 files=items,
                 all_tags=tags,
-                indexed=bool(items),
+                indexed=bool(ready),
                 storage="cloud",
             )
 
@@ -241,15 +281,15 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                 status_code=400,
                 detail=f"unsupported type {suffix or '(none)'}; use PDF, TXT, or MD",
             )
-        data = await file.read()
-        if not data:
-            raise HTTPException(status_code=400, detail="empty file")
+        data = await read_upload_limited(file)
+        validate_upload_bytes(name, data)
 
         if use_cloud:
             from rag_pipeline.cloud.pipeline import cloud_ingest_bytes, cloud_library
 
             try:
-                doc, n_chunks = cloud_ingest_bytes(
+                doc, n_chunks = await asyncio.to_thread(
+                    cloud_ingest_bytes,
                     user_id=user.user_id,
                     file_name=name,
                     data=data,
@@ -257,9 +297,16 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                     name=user.name,
                 )
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=500, detail=f"ingest failed: {exc}") from exc
+                raise HTTPException(status_code=500, detail="ingest failed") from exc
             raw = cloud_library(user.user_id)
-            items = [LibraryItem(file_name=r["file_name"], tags=r["tags"]) for r in raw]
+            items = [
+                LibraryItem(
+                    file_name=r["file_name"],
+                    tags=r["tags"],
+                    status=str(r.get("status") or "ready"),
+                )
+                for r in raw
+            ]
             return UploadResponse(
                 file_name=name,
                 tags=list(doc.tags or []),
@@ -284,7 +331,8 @@ def create_app(users_root: Path | None = None) -> FastAPI:
             except FileNotFoundError:
                 before = 0
         try:
-            chunks = run_ingest(
+            chunks = await asyncio.to_thread(
+                run_ingest,
                 dest,
                 paths.index,
                 images_dir=paths.images,
@@ -292,7 +340,7 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                 incremental=True,
             )
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=500, detail=f"ingest failed: {exc}") from exc
+            raise HTTPException(status_code=500, detail="ingest failed") from exc
         items = _library_items(paths)
         file_tags = next((i.tags for i in items if i.file_name == name), [])
         return UploadResponse(
@@ -322,7 +370,7 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                     tags=tag_filter or None,
                 )
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=500, detail=f"ask failed: {exc}") from exc
+                raise HTTPException(status_code=500, detail="ask failed") from exc
         else:
             from rag_pipeline.pipeline import run_query
 
@@ -340,7 +388,7 @@ def create_app(users_root: Path | None = None) -> FastAPI:
                     tags=tag_filter or None,
                 )
             except Exception as exc:  # noqa: BLE001
-                raise HTTPException(status_code=500, detail=f"ask failed: {exc}") from exc
+                raise HTTPException(status_code=500, detail="ask failed") from exc
 
         sources = [
             SourceOut(
@@ -372,6 +420,7 @@ def _set_session(response: Response, user: SessionUser) -> None:
         value=serialize_session(user),
         httponly=True,
         samesite="lax",
+        secure=cookie_secure(),
         max_age=60 * 60 * 24 * 14,
     )
 
@@ -393,7 +442,7 @@ def _library_items(paths: UserPaths) -> list[LibraryItem]:
         tags = tag_map.get(name)
         if tags is None:
             tags = list(auto_tag(name, ""))
-        items.append(LibraryItem(file_name=name, tags=tags))
+        items.append(LibraryItem(file_name=name, tags=tags, status="ready"))
     return items
 
 

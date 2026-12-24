@@ -52,7 +52,8 @@ Put API keys in `.env` (gitignored). Answer prefers Gemini, then OpenAI/OpenRout
 ```
 
 **Web app:** `python -m rag_pipeline serve` → http://127.0.0.1:8000  
-- Sign in with **Google** (set `GOOGLE_CLIENT_ID` + `SESSION_SECRET` in `.env`) or **Continue as guest**  
+- Sign in with **Google** (set `GOOGLE_CLIENT_ID` + a long random `SESSION_SECRET` in `.env`) or **Continue as guest**
+- Each guest session gets a private library (`guest_<id>`); uploads are capped at 12 MB and checked by file content, not just extension  
 - Chat UI: attach PDF in chat, ask, optional tag filter  
 - Auto-tags on ingest  
 
@@ -66,8 +67,8 @@ Copy `.env.example` → `.env` and set `STUDYBUDDY_STORAGE=cloud` plus:
 | **S3 / R2** (`S3_*`) | raw PDFs + extracted images |
 | **Pinecone** (`PINECONE_*`) | embeddings; **namespace = user_id** |
 
-Ingest: upload → S3 → extract/chunk → Postgres rows → MiniLM embed → Pinecone upsert.  
-Ask: embed query → Pinecone (filtered by user namespace + tags) → load chunk text from Postgres → rerank → LLM.
+Ingest: upload → S3 → extract/chunk → Postgres rows → MiniLM embed → Pinecone upsert. Replacing a file keeps the previous ready copy until the new ingest succeeds.  
+Ask: per-user semantic cache → embed query → Pinecone dense + Postgres BM25 hybrid → rerank → LLM. Library shows `processing` / `failed` while ingest runs. Requests log `X-Request-ID` and stage timings.
 
 Render free (512MB): set build command `bash render-build.sh`. Embeddings use ONNX MiniLM (no PyTorch).
 

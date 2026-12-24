@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 USERS_ROOT = Path("data/users")
-GUEST_USER_ID = "guest"
+GUEST_USER_ID = "guest_anonymous"
 
 
 @dataclass(frozen=True)

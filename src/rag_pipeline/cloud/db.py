@@ -144,6 +144,43 @@ def list_documents(session: Session, user_id: str) -> list[DocumentRow]:
     )
 
 
+def list_ready_chunks(session: Session, user_id: str) -> list[ChunkRow]:
+    """Chunks belonging to ready documents for one user (excludes staging rows)."""
+    return list(
+        session.scalars(
+            select(ChunkRow)
+            .join(DocumentRow, ChunkRow.document_id == DocumentRow.id)
+            .where(
+                ChunkRow.user_id == user_id,
+                DocumentRow.status == "ready",
+            )
+            .order_by(ChunkRow.file_name, ChunkRow.chunk_index)
+        )
+    )
+
+
+def library_fingerprint(session: Session, user_id: str) -> str:
+    docs = [
+        doc
+        for doc in list_documents(session, user_id)
+        if doc.status == "ready" and not str(doc.file_name).startswith(".ingesting.")
+    ]
+    parts = [f"{doc.id}:{doc.chunk_count}:{doc.file_name}" for doc in docs]
+    return "|".join(sorted(parts))
+
+
+def clear_user_cache(session: Session, user_id: str) -> None:
+    rows = list(
+        session.scalars(select(AnswerCacheRow).where(AnswerCacheRow.user_id == user_id))
+    )
+    for row in rows:
+        session.delete(row)
+    session.commit()
+
+
+# AnswerCacheRow is declared above; keep lookup helpers near other query helpers.
+
+
 def get_chunks_by_ids(session: Session, user_id: str, chunk_ids: list[str]) -> list[ChunkRow]:
     if not chunk_ids:
         return []

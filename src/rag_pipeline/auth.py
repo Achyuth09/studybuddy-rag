@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import time
 from dataclasses import dataclass
 
@@ -12,6 +13,12 @@ from rag_pipeline.env import load_env
 
 COOKIE_NAME = "studybuddy_session"
 SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 14  # 14 days
+_WEAK_SECRETS = {
+    "",
+    "change-me",
+    "dev-only-change-me",
+    "dev-local-secret-change-me",
+}
 
 
 @dataclass(frozen=True)
@@ -26,9 +33,44 @@ def google_client_id() -> str:
     return os.getenv("GOOGLE_CLIENT_ID", "").strip()
 
 
+def production_mode() -> bool:
+    """True on Render/Railway (PORT) or when STUDYBUDDY_ENV=production."""
+    load_env()
+    if os.getenv("PORT", "").strip():
+        return True
+    return os.getenv("STUDYBUDDY_ENV", "").strip().lower() == "production"
+
+
 def session_secret() -> str:
     load_env()
-    return os.getenv("SESSION_SECRET", "").strip() or "dev-only-change-me"
+    secret = os.getenv("SESSION_SECRET", "").strip()
+    if secret and secret not in _WEAK_SECRETS:
+        return secret
+    if production_mode():
+        raise RuntimeError(
+            "SESSION_SECRET must be a unique value of at least 24 characters in production"
+        )
+    return secret or "dev-only-change-me"
+
+
+def require_session_secret() -> None:
+    if not production_mode():
+        return
+    secret = os.getenv("SESSION_SECRET", "").strip()
+    if secret in _WEAK_SECRETS or len(secret) < 24:
+        raise RuntimeError(
+            "SESSION_SECRET must be a unique value of at least 24 characters in production"
+        )
+
+
+def cookie_secure() -> bool:
+    load_env()
+    flag = os.getenv("STUDYBUDDY_COOKIE_SECURE", "").strip().lower()
+    if flag in {"1", "true", "yes", "on"}:
+        return True
+    if flag in {"0", "false", "no", "off"}:
+        return False
+    return bool(os.getenv("PORT", "").strip())
 
 
 def auth_configured() -> bool:
@@ -83,4 +125,13 @@ def verify_google_id_token(credential: str) -> SessionUser:
 
 
 def guest_user() -> SessionUser:
-    return SessionUser(user_id="guest", email="", name="Guest")
+    """Each guest click without an existing guest cookie gets a private library."""
+    return SessionUser(
+        user_id=f"guest_{secrets.token_hex(16)}",
+        email="",
+        name="Guest",
+    )
+
+
+def is_guest_id(user_id: str) -> bool:
+    return user_id.startswith("guest_")

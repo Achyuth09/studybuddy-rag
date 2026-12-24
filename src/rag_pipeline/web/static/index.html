@@ -145,6 +145,14 @@
       font-size: 0.72rem;
       margin-left: 0.25rem;
     }
+    .library li .state {
+      margin-left: 0.35rem;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .library li.failed { background: #f8e4d8; color: #8a3b12; }
+    .library li.processing { background: #eef3d8; }
 
     .chat-panel {
       flex: 1;
@@ -444,8 +452,11 @@
       for (const item of list) {
         const name = typeof item === "string" ? item : item.file_name;
         const tags = typeof item === "string" ? [] : (item.tags || []);
+        const status = typeof item === "string" ? "ready" : (item.status || "ready");
         const li = document.createElement("li");
-        li.innerHTML = `${escapeHtml(name)}<span class="tags">${escapeHtml(tags.join(", ") || "document")}</span>`;
+        if (status !== "ready") li.classList.add(status);
+        const state = status === "ready" ? "" : `<span class="state">${escapeHtml(status)}</span>`;
+        li.innerHTML = `${escapeHtml(name)}<span class="tags">${escapeHtml(tags.join(", ") || "document")}</span>${state}`;
         libraryEl.appendChild(li);
       }
     }
@@ -481,6 +492,11 @@
       busy = true;
       askBtn.disabled = true;
       setStatus(composerStatus, "Adding file…");
+      const drawer = document.querySelector("details.library-drawer");
+      if (drawer) drawer.open = true;
+      const poll = setInterval(() => {
+        refreshLibrary().catch(() => {});
+      }, 700);
       try {
         const body = new FormData();
         body.append("file", file);
@@ -493,8 +509,10 @@
           if (composerStatus.textContent.startsWith("Added ")) setStatus(composerStatus, "");
         }, 2500);
       } catch (err) {
+        await refreshLibrary().catch(() => {});
         setStatus(composerStatus, err.message || String(err), true);
       } finally {
+        clearInterval(poll);
         busy = false;
         askBtn.disabled = false;
         fileInput.value = "";
