@@ -10,11 +10,11 @@ Page walk (StudyBuddy STEP 1b):
 
 from __future__ import annotations
 
+import gc
 import re
 from pathlib import Path
 
 import pymupdf as fitz
-import pdfplumber
 
 from rag_pipeline.extract.captioning import caption_image
 from rag_pipeline.runtime import low_memory_mode
@@ -27,21 +27,33 @@ def extract_pdf_pages(path: Path, images_dir: Path) -> tuple[Page, ...]:
     """Build ordered layout blocks for every page that has content."""
     images_dir.mkdir(parents=True, exist_ok=True)
     pages: list[Page] = []
-    with fitz.open(path) as doc, pdfplumber.open(path) as plumber:
-        for page_index in range(doc.page_count):
-            page_number = page_index + 1
-            fitz_page = doc[page_index]
-            plumber_page = plumber.pages[page_index]
-            blocks = _page_blocks(
-                doc=doc,
-                fitz_page=fitz_page,
-                plumber_page=plumber_page,
-                page_number=page_number,
-                doc_stem=path.stem,
-                images_dir=images_dir,
-            )
-            if blocks:
-                pages.append(Page(number=page_number, blocks=tuple(blocks)))
+    low_mem = low_memory_mode()
+    with fitz.open(path) as doc:
+        plumber = None
+        if not low_mem:
+            import pdfplumber
+
+            plumber = pdfplumber.open(path)
+        try:
+            for page_index in range(doc.page_count):
+                page_number = page_index + 1
+                fitz_page = doc[page_index]
+                plumber_page = None if plumber is None else plumber.pages[page_index]
+                blocks = _page_blocks(
+                    doc=doc,
+                    fitz_page=fitz_page,
+                    plumber_page=plumber_page,
+                    page_number=page_number,
+                    doc_stem=path.stem,
+                    images_dir=images_dir,
+                )
+                if blocks:
+                    pages.append(Page(number=page_number, blocks=tuple(blocks)))
+                if low_mem:
+                    gc.collect()
+        finally:
+            if plumber is not None:
+                plumber.close()
     return tuple(pages)
 
 
@@ -53,7 +65,8 @@ def _page_blocks(
     doc_stem: str,
     images_dir: Path,
 ) -> list[Block]:
-    table_blocks = _table_blocks(plumber_page, page_number)
+    # pdfplumber keeps the whole PDF in RAM; skip tables on 512MB hosts.
+    table_blocks = [] if plumber_page is None else _table_blocks(plumber_page, page_number)
     occupied = [block.bbox for block in table_blocks if block.bbox]
 
     # Raw text from dict — used both as TEXT blocks and for caption sniffing.

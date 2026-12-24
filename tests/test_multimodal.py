@@ -1,5 +1,6 @@
 """Table + image extraction must be retrievable as atomic chunks."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,17 @@ from tests.make_multimodal_pdf import build_multimodal_pdf
 
 class MultimodalExtractionTest(unittest.TestCase):
     def test_table_and_graph_questions(self) -> None:
+        previous = os.environ.get("STUDYBUDDY_LOW_MEMORY")
+        os.environ["STUDYBUDDY_LOW_MEMORY"] = "0"
+        try:
+            self._assert_table_and_graph()
+        finally:
+            if previous is None:
+                os.environ.pop("STUDYBUDDY_LOW_MEMORY", None)
+            else:
+                os.environ["STUDYBUDDY_LOW_MEMORY"] = previous
+
+    def _assert_table_and_graph(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pdf_path = build_multimodal_pdf(root / "notes.pdf")

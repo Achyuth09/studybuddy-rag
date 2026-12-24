@@ -502,7 +502,13 @@
         body.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(formatDetail(data.detail) || res.statusText);
+        if (!res.ok) {
+          const detail = formatDetail(data.detail);
+          if (res.status === 502 || res.status === 503) {
+            throw new Error("Upload failed because the server restarted. Try again in a minute.");
+          }
+          throw new Error(detail || res.statusText);
+        }
         await refreshLibrary();
         setStatus(composerStatus, `Added ${data.file_name}`);
         setTimeout(() => {

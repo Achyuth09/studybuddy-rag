@@ -134,6 +134,27 @@ def upsert_user(session: Session, user_id: str, email: str = "", name: str = "")
     return row
 
 
+def fail_processing_documents(
+    session: Session,
+    *,
+    user_id: str | None = None,
+    error: str = "ingest interrupted",
+) -> list[tuple[str, str]]:
+    """Mark in-flight ingest rows failed. Returns (user_id, document_id) pairs."""
+    stmt = select(DocumentRow).where(DocumentRow.status == "processing")
+    if user_id:
+        stmt = stmt.where(DocumentRow.user_id == user_id)
+    rows = list(session.scalars(stmt))
+    marked: list[tuple[str, str]] = []
+    for row in rows:
+        row.status = "failed"
+        row.error = error[:500]
+        marked.append((row.user_id, row.id))
+    if marked:
+        session.commit()
+    return marked
+
+
 def list_documents(session: Session, user_id: str) -> list[DocumentRow]:
     return list(
         session.scalars(

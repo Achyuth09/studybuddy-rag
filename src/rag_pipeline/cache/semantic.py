@@ -11,12 +11,15 @@ import json
 import sqlite3
 import time
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
-from rag_pipeline.store.index import EMBEDDING_MODEL
 from rag_pipeline.types import Answer, Chunk, Hit
+
+# Keep this local so cloud cache helpers can import this module on Render
+# without pulling sentence-transformers/torch into the 512MB process.
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Stricter than 0.90 so "same topic + new ask" (e.g. append "summarize this") misses.
 SIMILARITY_THRESHOLD = 0.97
@@ -31,7 +34,7 @@ class SemanticCache:
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._model: SentenceTransformer | None = None
+        self._model: Any = None
         self._init_db()
 
     def lookup(self, question: str) -> Answer | None:
@@ -104,6 +107,8 @@ class SemanticCache:
 
     def _embed(self, text: str) -> np.ndarray:
         if self._model is None:
+            from sentence_transformers import SentenceTransformer
+
             self._model = SentenceTransformer(EMBEDDING_MODEL)
         vec = self._model.encode([text], normalize_embeddings=True)
         return np.asarray(vec, dtype=np.float32)[0]

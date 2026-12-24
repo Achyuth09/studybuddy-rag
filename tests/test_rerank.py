@@ -1,5 +1,6 @@
 """Cross-encoder re-rank keeps the clearly relevant chunk on top."""
 
+import os
 import unittest
 
 from rag_pipeline.retrieve.rerank import rerank_hits
@@ -8,6 +9,17 @@ from rag_pipeline.types import Chunk, Hit
 
 class RerankTest(unittest.TestCase):
     def test_rerank_prefers_answer_passage(self) -> None:
+        previous = os.environ.get("STUDYBUDDY_LOW_MEMORY")
+        os.environ["STUDYBUDDY_LOW_MEMORY"] = "0"
+        try:
+            self._assert_rerank()
+        finally:
+            if previous is None:
+                os.environ.pop("STUDYBUDDY_LOW_MEMORY", None)
+            else:
+                os.environ["STUDYBUDDY_LOW_MEMORY"] = previous
+
+    def _assert_rerank(self) -> None:
         question = "What is MORTIS used for?"
         hits = [
             Hit(

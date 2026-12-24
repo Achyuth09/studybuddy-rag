@@ -17,6 +17,7 @@ from rag_pipeline.cloud.db import (
     DocumentRow,
     get_session,
     init_db,
+    fail_processing_documents,
     list_documents,
     list_ready_chunks,
     upsert_user,
@@ -70,6 +71,19 @@ def _purge_document(user_id: str, document_id: str) -> None:
         if row is not None:
             session.delete(row)
             session.commit()
+
+
+def fail_interrupted_ingests(user_id: str | None = None) -> int:
+    """Crash/OOM leaves status=processing. Call on process start."""
+    init_db()
+    with get_session() as session:
+        marked = fail_processing_documents(session, user_id=user_id)
+    for uid, document_id in marked:
+        try:
+            _purge_document_storage(uid, document_id)
+        except Exception:
+            pass
+    return len(marked)
 
 
 def cloud_ingest_bytes(
@@ -153,6 +167,7 @@ def _finish_ingest(
         ]
         chunks = split_documents(documents)
         tags = list(documents[0].tags) if documents else ["document"]
+        del documents
 
         for img in images_dir.rglob("*"):
             if img.is_file():
@@ -168,42 +183,45 @@ def _finish_ingest(
 
         import gc
 
-        vectors = embed_texts([c.text for c in chunks])
-        gc.collect()
-        pinecone_rows = []
         db_chunks: list[ChunkRow] = []
-        for i, chunk in enumerate(chunks):
-            cid = f"{document_id}:{chunk.index}"
-            meta_tags = list(chunk.tags or tags)
-            db_chunks.append(
-                ChunkRow(
-                    id=cid,
-                    user_id=user_id,
-                    document_id=document_id,
-                    file_name=file_name,
-                    page=chunk.page,
-                    kind=chunk.kind,
-                    text=chunk.text,
-                    tags=meta_tags,
-                    chunk_index=chunk.index,
+        embed_batch = 16
+        for start in range(0, len(chunks), embed_batch):
+            batch = chunks[start : start + embed_batch]
+            vectors = embed_texts([c.text for c in batch])
+            pinecone_rows = []
+            for i, chunk in enumerate(batch):
+                cid = f"{document_id}:{chunk.index}"
+                meta_tags = list(chunk.tags or tags)
+                db_chunks.append(
+                    ChunkRow(
+                        id=cid,
+                        user_id=user_id,
+                        document_id=document_id,
+                        file_name=file_name,
+                        page=chunk.page,
+                        kind=chunk.kind,
+                        text=chunk.text,
+                        tags=meta_tags,
+                        chunk_index=chunk.index,
+                    )
                 )
-            )
-            pinecone_rows.append(
-                {
-                    "id": cid,
-                    "values": vectors[i].tolist(),
-                    "metadata": {
-                        "user_id": user_id,
-                        "document_id": document_id,
-                        "file_name": file_name,
-                        "page": int(chunk.page),
-                        "kind": chunk.kind,
-                        "tags": meta_tags,
-                    },
-                }
-            )
-
-        upsert_chunks(user_id, pinecone_rows)
+                pinecone_rows.append(
+                    {
+                        "id": cid,
+                        "values": vectors[i].tolist(),
+                        "metadata": {
+                            "user_id": user_id,
+                            "document_id": document_id,
+                            "file_name": file_name,
+                            "page": int(chunk.page),
+                            "kind": chunk.kind,
+                            "tags": meta_tags,
+                        },
+                    }
+                )
+            upsert_chunks(user_id, pinecone_rows)
+            del vectors
+            gc.collect()
 
         with get_session() as session:
             row = session.get(DocumentRow, document_id)

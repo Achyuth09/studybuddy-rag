@@ -110,6 +110,9 @@ def create_app(users_root: Path | None = None) -> FastAPI:
         from rag_pipeline.cloud.db import init_db
 
         init_db()
+        from rag_pipeline.cloud.pipeline import fail_interrupted_ingests
+
+        fail_interrupted_ingests()
 
     app = FastAPI(title="StudyBuddy RAG", version="0.3.0")
     root_override = users_root
